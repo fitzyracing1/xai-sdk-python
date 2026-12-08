@@ -499,6 +499,48 @@ In this example, the custom policy reduces the maximum number of attempts to 3, 
 
 Note that when setting a custom `grpc.service_config`, it will override the default retry policy.
 
+## Handling Outages
+
+If a request still fails with `UNAVAILABLE` after the retries above, for example during an outage, the SDK raises `grpc.RpcError`. To handle these failures in one place instead of at every call site, pass an `on_unavailable` hook to the client. It runs only after retries are exhausted, only for `UNAVAILABLE`, and only when you set it. The SDK never contacts anything other than `api_host` on its own; what the hook does is up to you, such as serving a cached answer, showing a degraded result or calling a backup service.
+
+The hook receives an `xai_sdk.fallback.UnavailableCall` with the gRPC `method` name, the `request` message, the original `error`, and whether the call is `streaming`. It returns:
+
+- `None` to re-raise the original error.
+- For unary calls such as `chat.sample()`, a response message of the RPC's response type.
+- For streaming calls such as `chat.stream()`, an iterable of response chunks. A stream that fails after it has already yielded chunks is not replaced; the error is raised as usual.
+
+```python
+from xai_sdk import Client
+from xai_sdk.chat import user
+from xai_sdk.fallback import UnavailableCall
+from xai_sdk.proto import chat_pb2
+
+
+def on_unavailable(call: UnavailableCall):
+    if call.method != "/xai_api.Chat/GetCompletion":
+        return None  # Re-raise the original error for everything else.
+    return chat_pb2.GetChatCompletionResponse(
+        outputs=[
+            chat_pb2.CompletionOutput(
+                message=chat_pb2.CompletionMessage(
+                    content="The assistant is temporarily unavailable. Please try again shortly.",
+                    role=chat_pb2.MessageRole.ROLE_ASSISTANT,
+                )
+            )
+        ],
+    )
+
+
+client = Client(on_unavailable=on_unavailable)
+chat = client.chat.create(model="grok-4.6")
+chat.append(user("Hello"))
+print(chat.sample().content)
+```
+
+`AsyncClient` accepts the same hook, and also accepts a coroutine function. For streaming calls an async iterable of chunks may be returned. Exceptions raised by the hook propagate to the caller.
+
+Check [status.x.ai](https://status.x.ai) for the current status of the API.
+
 ## Accessing Underlying Proto Objects
 
 In rare cases, you might need to access the raw proto object returned from an API call. While the xAI SDK is designed to expose most commonly needed fields directly on the response objects for ease of use, there could be scenarios where accessing the underlying proto object is necessary for advanced or custom processing.

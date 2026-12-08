@@ -8,6 +8,7 @@ from typing import Any, Optional, Sequence
 import grpc
 
 from .__about__ import __version__
+from .fallback import OnUnavailable
 
 USER_AGENT = f"XaiSdk/{__version__}"
 
@@ -67,6 +68,7 @@ class BaseClient(abc.ABC):
         channel_options: Optional[list[tuple[str, Any]]] = None,
         timeout: Optional[float] = None,
         use_insecure_channel: bool = False,
+        on_unavailable: Optional[OnUnavailable] = None,
     ) -> None:
         """Initializes a new instance of the `Client` class.
 
@@ -86,6 +88,10 @@ class BaseClient(abc.ABC):
             use_insecure_channel: Whether to use an insecure gRPC channel. If True, an insecure gRPC client
                 is used for the underlying connection, though the API key will still be applied
                 to outgoing requests via metadata through gRPC interceptors. Defaults to False.
+            on_unavailable: Optional hook called when a request still fails with `UNAVAILABLE` after the
+                SDK's retries are exhausted, e.g. during an outage. It receives a `xai_sdk.fallback.UnavailableCall`
+                and can return a replacement response (or, for streaming calls, an iterable of chunks), or `None`
+                to re-raise the original error. See the "Handling outages" section of the README.
 
         Raises:
             ValueError: If the `XAI_API_KEY` environment variable is not set.
@@ -111,6 +117,7 @@ class BaseClient(abc.ABC):
             default_options + channel_options,
             timeout,
             use_insecure_channel,
+            on_unavailable,
         )
 
     @abc.abstractmethod
@@ -124,6 +131,7 @@ class BaseClient(abc.ABC):
         channel_options: Sequence[tuple[str, Any]],
         timeout: float,
         use_insecure_channel: bool,  # noqa: FBT001
+        on_unavailable: Optional[OnUnavailable],
     ) -> None:
         """Initializes the client instance."""
 

@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 ### Added
+- Added an optional `on_unavailable` hook to `Client` and `AsyncClient`. It is called when a request still fails with `UNAVAILABLE` after the SDK's retries are exhausted, receives an `xai_sdk.fallback.UnavailableCall` (method, request, error, streaming), and can return a replacement response (or, for streaming calls, an iterable of chunks) or `None` to re-raise. Without the hook, behavior is unchanged.
 - Added the `cyber` guideline category and the `allow` behavior. `{"type": "policy", "category": "cyber", "behavior": "allow"}` is accepted only for API keys enabled for it; other keys get `PERMISSION_DENIED`. `nsfw`, `violence`, and `profanity` still accept only `decline`.
 
 ## [v1.21.0](https://github.com/xai-org/xai-sdk-python/releases/tag/v1.21.0) - 2026-10-23

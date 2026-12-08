@@ -7,6 +7,7 @@ from ..client import (
     BaseClient,
     create_channel_credentials,
 )
+from ..fallback import OnUnavailable, UnaryStreamFallbackAioInterceptor, UnaryUnaryFallbackAioInterceptor
 from ..interceptors import (
     UnaryStreamAuthAioInterceptor,
     UnaryStreamTimeoutAioInterceptor,
@@ -39,8 +40,10 @@ class Client(BaseClient):
         channel_options: Sequence[tuple[str, Any]],
         timeout: float,
         use_insecure_channel: bool,  # noqa: FBT001
+        on_unavailable: Optional[OnUnavailable],
     ) -> None:
         """Creates the channel and sets up the sub-client."""
+        self._on_unavailable = on_unavailable
         api_key = api_key or os.getenv("XAI_API_KEY")
         if not api_key:
             raise ValueError(
@@ -86,10 +89,17 @@ class Client(BaseClient):
         use_insecure_channel: bool,  # noqa: FBT001
     ) -> grpc.aio.Channel:
         """Creates an async gRPC channel with authentication and timeout."""
-        timeout_interceptors = [
+        timeout_interceptors: list[grpc.aio.ClientInterceptor] = [
             UnaryUnaryTimeoutAioInterceptor(timeout),
             UnaryStreamTimeoutAioInterceptor(timeout),
         ]
+        if self._on_unavailable is not None:
+            # First in the list, so the hook sees the final outcome of the call after timeouts and retries.
+            timeout_interceptors = [
+                UnaryUnaryFallbackAioInterceptor(self._on_unavailable),
+                UnaryStreamFallbackAioInterceptor(self._on_unavailable),
+                *timeout_interceptors,
+            ]
 
         if use_insecure_channel:
             auth_interceptors = [

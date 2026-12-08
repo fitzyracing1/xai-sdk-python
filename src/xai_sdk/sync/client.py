@@ -7,6 +7,7 @@ from ..client import (
     BaseClient,
     create_channel_credentials,
 )
+from ..fallback import FallbackInterceptor, OnUnavailable
 from ..interceptors import AuthInterceptor, TimeoutInterceptor
 from . import auth, batch, chat, collections, files, image, models, tokenizer, video
 
@@ -34,8 +35,10 @@ class Client(BaseClient):
         channel_options: Sequence[tuple[str, Any]],
         timeout: float,
         use_insecure_channel: bool,  # noqa: FBT001
+        on_unavailable: Optional[OnUnavailable],
     ) -> None:
         """Creates the channel and sets up the sub-client."""
+        self._on_unavailable = on_unavailable
         api_key = api_key or os.getenv("XAI_API_KEY")
         if not api_key:
             raise ValueError(
@@ -93,6 +96,9 @@ class Client(BaseClient):
             credentials = create_channel_credentials(api_key, api_host, metadata)
             channel = grpc.secure_channel(api_host, credentials, options=channel_options)
             channel = grpc.intercept_channel(channel, timeout_interceptor)
+        if self._on_unavailable is not None:
+            # Outermost, so the hook sees the final outcome of the call after timeouts and retries.
+            channel = grpc.intercept_channel(channel, FallbackInterceptor(self._on_unavailable))
         return channel
 
     def close(self) -> None:
